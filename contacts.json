@@ -1,0 +1,77 @@
+[
+  {
+    "name": "Charlie Brown",
+    "phone": "+1-213-555-0145",
+    "email": "charlie.brown@example.com"
+  },
+  {
+    "name": "Diana Prince",
+    "phone": "+1-214-555-0156",
+    "email": "diana.prince@example.com"
+  },
+  {
+    "name": "George Miller",
+    "phone": "+1-217-555-0189",
+    "email": "george.miller@example.com"
+  },
+  {
+    "name": "Hannah Montana",
+    "phone": "+1-218-555-0190",
+    "email": "hannah.montana@example.com"
+  },
+  {
+    "name": "Natasha Romanoff",
+    "phone": "+1-224-555-0156",
+    "email": "natasha.romanoff@example.com"
+  },
+  {
+    "name": "Quinn Taylor",
+    "phone": "+1-227-555-0189",
+    "email": "quinn.taylor@example.com"
+  },
+  {
+    "name": "Rachel Green",
+    "phone": "+1-228-555-0190",
+    "email": "rachel.green@example.com"
+  },
+  {
+    "name": "Samantha Wilson",
+    "phone": "+1-229-555-0101",
+    "email": "samantha.wilson@example.com"
+  },
+  {
+    "name": "Thomas Anderson",
+    "phone": "+1-230-555-0112",
+    "email": "thomas.anderson@example.com"
+  },
+  {
+    "name": "Victor Frankenstein",
+    "phone": "+1-232-555-0134",
+    "email": "victor.frankenstein@example.com"
+  },
+  {
+    "name": "Wendy Darling",
+    "phone": "+1-233-555-0145",
+    "email": "wendy.darling@example.com"
+  },
+  {
+    "name": "Yasmin Khan",
+    "phone": "+1-235-555-0167",
+    "email": "yasmin.khan@example.com"
+  },
+  {
+    "name": "Andrew Patterson",
+    "phone": "+1-237-555-0189",
+    "email": "andrew.patterson@example.com"
+  },
+  {
+    "name": "Bethany Martinez",
+    "phone": "+1-238-555-0190",
+    "email": "bethany.martinez@example.com"
+  },
+  {
+    "name": "Dominique Fontaine",
+    "phone": "+1-240-555-0112",
+    "email": "dominique.fontaine@example.com"
+  }
+]
