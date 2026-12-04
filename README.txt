@@ -349,3 +349,21 @@ http://localhost:5000
 
 The web interface lets you manage contacts visually, with all changes synced to the 
 same contacts.json file used by the terminal version.
+
+
+8. Testing
+-----------
+
+Install the Flask runtime and pytest dependencies:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Run the contact API tests from the repository root:
+
+```bash
+python -m pytest
+```
+
+Each test uses a contacts file under pytest's temporary directory, so the tracked `contacts.json` is not changed.
