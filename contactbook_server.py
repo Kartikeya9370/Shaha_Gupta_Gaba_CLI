@@ -10,7 +10,7 @@ import re
 import tempfile
 from typing import Dict, List
 
-from flask import Flask, current_app, jsonify, render_template, request, send_from_directory
+from flask import Flask, current_app, jsonify, request, render_template, send_from_directory
 from flask_cors import CORS
 
 from config import Config
@@ -51,7 +51,6 @@ def _load_contacts() -> List[Dict]:
         return []
 
     if isinstance(data, dict) and isinstance(data.get("contacts"), list):
-        # Accept the legacy object shape.
         data = data["contacts"]
     valid = isinstance(data, list) and all(
         isinstance(contact, dict)
@@ -71,11 +70,8 @@ def _save_contacts(contacts: List[Dict]) -> bool:
     try:
         directory = os.path.dirname(os.path.abspath(contacts_file))
         with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=directory,
-            prefix=f".{os.path.basename(contacts_file)}.",
-            suffix=".tmp",
+            mode="w", encoding="utf-8", dir=directory,
+            prefix=f".{os.path.basename(contacts_file)}.", suffix=".tmp",
             delete=False,
         ) as file:
             temp_path = file.name
@@ -103,11 +99,11 @@ def _index_by_name(contacts: List[Dict], name: str) -> int:
 
 
 def _valid_email(email: str) -> bool:
-    return re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", (email or "")) is not None
+    return re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) is not None
 
 
 def _valid_phone(phone: str) -> bool:
-    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    digits = "".join(ch for ch in phone if ch.isdigit())
     return len(digits) >= 10
 
 
@@ -121,6 +117,11 @@ def _request_body():
     except Exception:
         return None
     return body if isinstance(body, dict) else None
+
+
+def _string_field(body, key):
+    value = body.get(key)
+    return value.strip() if isinstance(value, str) else ""
 
 
 def create_app(config=None) -> Flask:
@@ -160,9 +161,9 @@ def create_app(config=None) -> Flask:
         if body is None:
             return jsonify({"success": False, "error": "Invalid JSON object"}), 400
 
-        name = (body.get("name") or "").strip()
-        phone = (body.get("phone") or "").strip()
-        email = (body.get("email") or "").strip()
+        name = _string_field(body, "name")
+        phone = _string_field(body, "phone")
+        email = _string_field(body, "email")
         if not name or not phone or not email:
             return jsonify({"success": False, "error": "All fields are required"}), 400
         if not _valid_phone(phone):
@@ -176,7 +177,6 @@ def create_app(config=None) -> Flask:
             return _storage_error()
         if _index_by_name(contacts, name) != -1:
             return jsonify({"success": False, "error": "Contact with that name already exists"}), 400
-
         contacts.append({"name": name, "phone": phone, "email": email})
         if not _save_contacts(contacts):
             return _storage_error()
@@ -188,9 +188,9 @@ def create_app(config=None) -> Flask:
         if body is None:
             return jsonify({"success": False, "error": "Invalid JSON object"}), 400
 
-        new_name = (body.get("name") or "").strip()
-        phone = (body.get("phone") or "").strip()
-        email = (body.get("email") or "").strip()
+        new_name = _string_field(body, "name")
+        phone = _string_field(body, "phone")
+        email = _string_field(body, "email")
         if not new_name or not phone or not email:
             return jsonify({"success": False, "error": "All fields are required"}), 400
         if not _valid_phone(phone):
@@ -208,7 +208,6 @@ def create_app(config=None) -> Flask:
         other = _index_by_name(contacts, new_name)
         if other != -1 and other != index:
             return jsonify({"success": False, "error": "Another contact already has that name"}), 400
-
         contacts[index] = {"name": new_name, "phone": phone, "email": email}
         if not _save_contacts(contacts):
             return _storage_error()
@@ -241,8 +240,4 @@ if __name__ == "__main__":
     print(f"Contacts file: {app.config['CONTACTS_FILE']}")
     print(f"Exists: {os.path.exists(app.config['CONTACTS_FILE'])}")
     print("=" * 64)
-    app.run(
-        host=app.config["HOST"],
-        port=app.config["PORT"],
-        debug=app.config["DEBUG"],
-    )
+    app.run(host=app.config["HOST"], port=app.config["PORT"], debug=app.config["DEBUG"])
