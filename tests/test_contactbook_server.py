@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+import contact_book
+import contactbook_server
 from contactbook_server import create_app
 
 
@@ -60,9 +62,7 @@ def test_add_rejects_duplicate_name_without_changing_saved_data(contact_api):
     original = {"name": "Alice", "phone": "1234567890", "email": "alice@example.com"}
 
     assert add_contact(client, **original).status_code == 200
-    duplicate = add_contact(
-        client, "alice", "0987654321", "another@example.com"
-    )
+    duplicate = add_contact(client, "alice", "0987654321", "another@example.com")
 
     assert duplicate.status_code == 400
     assert "already exists" in duplicate.get_json()["error"]
@@ -125,3 +125,83 @@ def test_delete_missing_contact_returns_not_found_without_changing_data(contact_
 
     assert response.status_code == 404
     assert read_contacts(contacts_file) == [bob]
+
+
+def test_invalid_json_request_returns_bad_request(contact_api):
+    client, _ = contact_api
+
+    response = client.post(
+        "/api/contacts",
+        data="{",
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert response.get_json() == {"success": False, "error": "Invalid JSON object"}
+
+
+@pytest.mark.parametrize("payload", [[1], "not an object", None])
+def test_non_object_json_body_returns_bad_request(contact_api, payload):
+    client, _ = contact_api
+
+    response = client.post("/api/contacts", json=payload)
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Invalid JSON object"
+
+
+def test_corrupt_json_is_preserved_and_api_can_recover(contact_api):
+    client, contacts_file = contact_api
+    corrupt = b'{"unfinished":'
+    contacts_file.write_bytes(corrupt)
+
+    response = client.get("/api/contacts")
+
+    assert response.status_code == 200
+    assert response.get_json()["data"] == []
+    backup = contacts_file.with_name("contacts.json.corrupt")
+    assert backup.read_bytes() == corrupt
+
+    added = add_contact(client, "Alice", "1234567890", "alice@example.com")
+
+    assert added.status_code == 200
+    assert read_contacts(contacts_file) == [
+        {"name": "Alice", "phone": "1234567890", "email": "alice@example.com"}
+    ]
+    assert backup.read_bytes() == corrupt
+
+
+def test_api_save_failure_returns_error_and_keeps_original_file(contact_api, monkeypatch):
+    client, contacts_file = contact_api
+    original = b'[]'
+    contacts_file.write_bytes(original)
+
+    def fail_replace(source, target):
+        raise OSError("simulated interrupted write")
+
+    monkeypatch.setattr(contactbook_server.os, "replace", fail_replace)
+
+    response = add_contact(client, "Alice", "1234567890", "alice@example.com")
+
+    assert response.status_code == 500
+    assert response.get_json() == {
+        "success": False,
+        "error": "Contact storage is unavailable",
+    }
+    assert contacts_file.read_bytes() == original
+
+
+def test_cli_save_failure_keeps_original_file_and_memory(contact_api, tmp_path, monkeypatch):
+    contacts_file = tmp_path / "cli-contacts.json"
+    original = [{"name": "Bob", "phone": "0987654321", "email": "bob@example.com"}]
+    contacts_file.write_text(json.dumps(original), encoding="utf-8")
+    book = contact_book.ContactBook(str(contacts_file))
+
+    def fail_replace(source, target):
+        raise OSError("simulated interrupted write")
+
+    monkeypatch.setattr(contact_book.os, "replace", fail_replace)
+
+    assert not book.add_contact("Alice", "1234567890", "alice@example.com")
+    assert json.loads(contacts_file.read_text(encoding="utf-8")) == original
+    assert book.contacts == original
