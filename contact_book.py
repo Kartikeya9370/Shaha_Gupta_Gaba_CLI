@@ -1,28 +1,32 @@
-
-
 import json
 import os
 import re
+import tempfile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONTACTS_FILE = os.path.join(BASE_DIR, "contacts.json")
 
-class Contact:
-   
 
+def _backup_corrupt_file(path):
+    """Move unreadable contact data aside so recovery never overwrites it."""
+    backup_path = f"{path}.corrupt"
+    suffix = 1
+    while os.path.exists(backup_path):
+        backup_path = f"{path}.corrupt.{suffix}"
+        suffix += 1
+    os.replace(path, backup_path)
+    print(f"Warning: invalid contact data was preserved at {backup_path}")
+
+
+class Contact:
     def __init__(self, name, phone, email):
-     
         self.name = name.strip()
         self.phone = phone.strip()
         self.email = email.strip()
-
-        # Validate fields
         if not self.is_valid_name(self.name):
             raise ValueError("Invalid name: Name cannot be empty and must only contain letters and spaces.")
-
         if not self.is_valid_phone(self.phone):
             raise ValueError("Invalid phone number: Phone number must contain at least 10 digits.")
-
         if not self.is_valid_email(self.email):
             raise ValueError("Invalid email address format.")
 
@@ -32,20 +36,18 @@ class Contact:
 
     @staticmethod
     def is_valid_phone(phone):
-        digits = ''.join([char for char in phone if char.isdigit()])
+        digits = "".join(char for char in phone if char.isdigit())
         return len(digits) >= 10
 
     @staticmethod
     def is_valid_email(email):
-        email_regex = r"^[\w\.-]+@[\w\.-]+\.\w+$"
-        return re.match(email_regex, email) is not None
+        return re.match(r"^[\w\.-]+@[\w\.-]+\.\w+$", email) is not None
 
     def to_dict(self):
         return {"name": self.name, "phone": self.phone, "email": self.email}
 
 
 class ContactBook:
-
     def __init__(self, contacts_file=CONTACTS_FILE):
         self.contacts_file = contacts_file
         self.contacts = self.load_contacts()
@@ -53,35 +55,61 @@ class ContactBook:
     def load_contacts(self):
         if not os.path.exists(self.contacts_file):
             return []
-        with open(self.contacts_file, "r", encoding="utf-8") as file:
-            try:
+        try:
+            with open(self.contacts_file, "r", encoding="utf-8") as file:
                 data = json.load(file)
-                if isinstance(data, list):
-                    return data
-                elif isinstance(data, dict) and "contacts" in data and isinstance(data["contacts"], list):
-                    return data["contacts"]
-                else:
-                    return []
-            except json.JSONDecodeError:
-                return []
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            _backup_corrupt_file(self.contacts_file)
+            return []
+        if isinstance(data, dict) and isinstance(data.get("contacts"), list):
+            data = data["contacts"]
+        valid = isinstance(data, list) and all(
+            isinstance(contact, dict)
+            and all(isinstance(contact.get(key), str) for key in ("name", "phone", "email"))
+            for contact in data
+        )
+        if not valid:
+            _backup_corrupt_file(self.contacts_file)
+            return []
+        return data
 
     def save_contacts(self):
-        with open(self.contacts_file, "w", encoding="utf-8") as file:
-            json.dump(self.contacts, file, indent=4, ensure_ascii=False)
+        temp_path = None
+        try:
+            directory = os.path.dirname(os.path.abspath(self.contacts_file))
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=directory,
+                prefix=f".{os.path.basename(self.contacts_file)}.", suffix=".tmp",
+                delete=False,
+            ) as file:
+                temp_path = file.name
+                json.dump(self.contacts, file, indent=4, ensure_ascii=False)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temp_path, self.contacts_file)
+            return True
+        except (OSError, TypeError, ValueError) as error:
+            print(f"Error saving contacts: {error}")
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
+            return False
 
     def add_contact(self, name, phone, email):
         try:
             new_contact = Contact(name, phone, email).to_dict()
-        except ValueError as e:
-            print(f"Error adding contact: {e}")
+        except ValueError as error:
+            print(f"Error adding contact: {error}")
             return False
-
         if any(contact["name"].lower() == new_contact["name"].lower() for contact in self.contacts):
             print("Error: A contact with that name already exists.")
             return False
-
         self.contacts.append(new_contact)
-        self.save_contacts()
+        if not self.save_contacts():
+            self.contacts.pop()
+            return False
         print(f"Contact '{name}' added successfully!")
         return True
 
@@ -89,9 +117,7 @@ class ContactBook:
         if not self.contacts:
             print("\nNo contacts found.")
             return
-
-        sorted_contacts = sorted(self.contacts, key=lambda c: c["name"].lower())
-
+        sorted_contacts = sorted(self.contacts, key=lambda contact: contact["name"].lower())
         print("\n" + "-" * 80)
         print(f"{'Name':<25} | {'Phone':<15} | {'Email':<20}")
         print("-" * 80)
@@ -101,32 +127,30 @@ class ContactBook:
         print(f"Total: {len(self.contacts)} contacts")
 
     def search_contact(self, query):
-        q = query.lower()
+        query_lower = query.lower()
         results = [
-            c for c in self.contacts
-            if q in c["name"].lower() or q in c["phone"].lower() or q in c["email"].lower()
+            contact for contact in self.contacts
+            if query_lower in contact["name"].lower()
+            or query_lower in contact["phone"].lower()
+            or query_lower in contact["email"].lower()
         ]
-
         if not results:
             print(f"\nNo contacts found with name containing '{query}'.")
             return []
-
         print(f"\nFound {len(results)} results")
         print("-" * 80)
         print(f"{'Name':<25} | {'Phone':<15} | {'Email':<20}")
         print("-" * 80)
-        for c in results:
-            print(f"{c['name']:<25} | {c['phone']:<15} | {c['email']:<20}")
+        for contact in results:
+            print(f"{contact['name']:<25} | {contact['phone']:<15} | {contact['email']:<20}")
         print("-" * 80)
         return results
 
     def update_contact(self, name):
-        contact = next((c for c in self.contacts if c["name"].lower() == name.lower()), None)
-
+        contact = next((item for item in self.contacts if item["name"].lower() == name.lower()), None)
         if not contact:
             print(f"Error: Contact '{name}' not found.")
             return False
-
         print(f"Name: {contact['name']}")
         print(f"Phone: {contact['phone']}")
         print(f"Email: {contact['email']}")
@@ -134,40 +158,43 @@ class ContactBook:
         new_name = input(f"New name [{contact['name']}]: ").strip() or contact["name"]
         new_phone = input(f"New phone [{contact['phone']}]: ").strip() or contact["phone"]
         new_email = input(f"New email [{contact['email']}]: ").strip() or contact["email"]
-
         try:
             Contact(new_name, new_phone, new_email)
-        except ValueError as e:
-            print(f"Error updating contact: {e}")
+        except ValueError as error:
+            print(f"Error updating contact: {error}")
             return False
-
         if new_name.lower() != contact["name"].lower() and any(
-            c["name"].lower() == new_name.lower() for c in self.contacts
+            item["name"].lower() == new_name.lower() for item in self.contacts
         ):
             print("Error: Another contact with that name already exists.")
             return False
-
-        contact["name"] = new_name
-        contact["phone"] = new_phone
-        contact["email"] = new_email
-        self.save_contacts()
+        original = contact.copy()
+        contact.update({"name": new_name, "phone": new_phone, "email": new_email})
+        if not self.save_contacts():
+            contact.update(original)
+            return False
         print(f"Contact '{name}' updated successfully!")
         return True
 
     def delete_contact(self, name):
-        for i, contact in enumerate(self.contacts):
-            confirm = input(f"Are you sure you want to delete '{name}'? (yes/no): ").strip().lower()
-            if confirm == "yes":
-                del self.contacts[i]
-                self.save_contacts()
-                print(f"Contact '{name}' deleted successfully!")
-                return True
-            else:
-                print("Deletion cancelled.")
-                return False
-
-        print(f"Error: Contact '{name}' not found.")
-        return False
+        index = next(
+            (index for index, contact in enumerate(self.contacts)
+             if contact["name"].lower() == name.lower()),
+            None,
+        )
+        if index is None:
+            print(f"Error: Contact '{name}' not found.")
+            return False
+        confirm = input(f"Are you sure you want to delete '{name}'? (yes/no): ").strip().lower()
+        if confirm != "yes":
+            print("Deletion cancelled.")
+            return False
+        deleted = self.contacts.pop(index)
+        if not self.save_contacts():
+            self.contacts.insert(index, deleted)
+            return False
+        print(f"Contact '{name}' deleted successfully!")
+        return True
 
     def menu(self):
         print("\n" + "=" * 80)
@@ -184,33 +211,30 @@ class ContactBook:
     def run(self):
         while True:
             choice = self.menu()
-
             if choice == "1":
                 self.display_contacts()
             elif choice == "2":
                 print("\nAdd New Contact")
-                name = input("Name: ").strip()
-                phone = input("Phone: ").strip()
-                email = input("Email: ").strip()
-                self.add_contact(name, phone, email)
+                self.add_contact(input("Name: ").strip(), input("Phone: ").strip(), input("Email: ").strip())
             elif choice == "3":
-                query = input("\nSearch for: ").strip()
-                self.search_contact(query)
+                self.search_contact(input("\nSearch for: ").strip())
             elif choice == "4":
-                name = input("\nEnter name of contact to update: ").strip()
-                self.update_contact(name)
+                self.update_contact(input("\nEnter name of contact to update: ").strip())
             elif choice == "5":
-                name = input("\nEnter name of contact to delete: ").strip()
-                self.delete_contact(name)
+                self.delete_contact(input("\nEnter name of contact to delete: ").strip())
             elif choice == "0":
                 print("\nSaving contacts to file...")
-                self.save_contacts()
-                print("\nData saved. Goodbye!")
+                if self.save_contacts():
+                    print("\nData saved. Goodbye!")
+                else:
+                    print("\nData was not saved; fix the storage error before exiting.")
                 break
             else:
                 print("Invalid choice. Please enter a number between 0 and 5.")
 
 
 if __name__ == "__main__":
-    app = ContactBook()
-    app.run()
+    try:
+        ContactBook().run()
+    except OSError as error:
+        print(f"Unable to load contacts: {error}")

@@ -7,12 +7,14 @@ Open: http://localhost:5000
 import json
 import os
 import re
+import tempfile
 from typing import Dict, List
 
-from flask import Flask, current_app, jsonify, render_template, request, send_from_directory
+from flask import Flask, current_app, jsonify, request, render_template, send_from_directory
 from flask_cors import CORS
 
 from config import Config
+
 
 BASE_DIR = Config.BASE_DIR
 CONTACTS_FILE = Config.CONTACTS_FILE
@@ -26,72 +28,112 @@ def _contacts_path() -> str:
         return CONTACTS_FILE
 
 
-def _log(msg: str) -> None:
-    print(f"[server] {msg}")
+def _backup_corrupt_file(path: str) -> None:
+    """Preserve malformed data before allowing a fresh contact list to be saved."""
+    backup_path = f"{path}.corrupt"
+    suffix = 1
+    while os.path.exists(backup_path):
+        backup_path = f"{path}.corrupt.{suffix}"
+        suffix += 1
+    os.replace(path, backup_path)
+    print(f"[server] invalid contact data preserved at {backup_path}")
 
 
 def _load_contacts() -> List[Dict]:
     contacts_file = _contacts_path()
-    if not os.path.exists(contacts_file):
-        _log("contacts.json not found; creating empty []")
-        _save_contacts([])
-        return []
     try:
-        with open(contacts_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if isinstance(data, list):
-                return data
-            if isinstance(data, dict) and isinstance(data.get("contacts"), list):
-                # Accept the legacy object shape.
-                return data["contacts"]
-            _log("contacts.json had unexpected shape; using empty list")
-            return []
-    except Exception as e:
-        _log(f"load error: {e}")
+        with open(contacts_file, "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError:
         return []
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        _backup_corrupt_file(contacts_file)
+        return []
+
+    if isinstance(data, dict) and isinstance(data.get("contacts"), list):
+        data = data["contacts"]
+    valid = isinstance(data, list) and all(
+        isinstance(contact, dict)
+        and all(isinstance(contact.get(key), str) for key in ("name", "phone", "email"))
+        for contact in data
+    )
+    if not valid:
+        _backup_corrupt_file(contacts_file)
+        return []
+    return data
 
 
 def _save_contacts(contacts: List[Dict]) -> bool:
+    """Write to a same-directory temporary file, then atomically replace the store."""
+    contacts_file = _contacts_path()
+    temp_path = None
     try:
-        with open(_contacts_path(), "w", encoding="utf-8") as f:
-            json.dump(contacts, f, indent=2, ensure_ascii=False)
+        directory = os.path.dirname(os.path.abspath(contacts_file))
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=directory,
+            prefix=f".{os.path.basename(contacts_file)}.", suffix=".tmp",
+            delete=False,
+        ) as file:
+            temp_path = file.name
+            json.dump(contacts, file, indent=2, ensure_ascii=False)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp_path, contacts_file)
         return True
-    except Exception as e:
-        _log(f"save error: {e}")
+    except (OSError, TypeError, ValueError) as error:
+        print(f"[server] contact save failed: {type(error).__name__}")
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
         return False
 
 
 def _index_by_name(contacts: List[Dict], name: str) -> int:
     key = (name or "").strip().lower()
-    for i, contact in enumerate(contacts):
+    for index, contact in enumerate(contacts):
         if (contact.get("name") or "").strip().lower() == key:
-            return i
+            return index
     return -1
 
 
 def _valid_email(email: str) -> bool:
-    return re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", (email or "")) is not None
+    return re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) is not None
 
 
 def _valid_phone(phone: str) -> bool:
-    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    digits = "".join(ch for ch in phone if ch.isdigit())
     return len(digits) >= 10
+
+
+def _storage_error():
+    return jsonify({"success": False, "error": "Contact storage is unavailable"}), 500
+
+
+def _request_body():
+    try:
+        body = request.get_json(force=True)
+    except Exception:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _string_field(body, key):
+    value = body.get(key)
+    return value.strip() if isinstance(value, str) else ""
 
 
 def create_app(config=None) -> Flask:
     """Create and configure the contact book web application."""
     app = Flask(__name__)
     app.config.from_object(Config)
-
     if config is not None:
         if isinstance(config, dict):
             app.config.update(config)
         else:
             app.config.from_object(config)
-
     CORS(app)
-
-    # ---------- pages ----------
 
     @app.route("/")
     def home():
@@ -105,27 +147,23 @@ def create_app(config=None) -> Flask:
     def css():
         return send_from_directory(app.config["BASE_DIR"], "style.css")
 
-    # ---------- API ----------
-
     @app.route("/api/contacts", methods=["GET"])
     def api_list():
-        contacts = _load_contacts()
-        _log(f"GET /api/contacts -> {len(contacts)} items")
+        try:
+            contacts = _load_contacts()
+        except OSError:
+            return _storage_error()
         return jsonify({"success": True, "data": contacts, "count": len(contacts)})
 
     @app.route("/api/contacts", methods=["POST"])
     def api_add():
-        try:
-            body = request.get_json(force=True) or {}
-        except Exception as e:
-            _log(f"POST parse error: {e}")
-            return jsonify({"success": False, "error": "Invalid JSON body"}), 400
+        body = _request_body()
+        if body is None:
+            return jsonify({"success": False, "error": "Invalid JSON object"}), 400
 
-        name = (body.get("name") or "").strip()
-        phone = (body.get("phone") or "").strip()
-        email = (body.get("email") or "").strip()
-        _log(f"POST add name='{name}' phone='{phone}' email='{email}'")
-
+        name = _string_field(body, "name")
+        phone = _string_field(body, "phone")
+        email = _string_field(body, "email")
         if not name or not phone or not email:
             return jsonify({"success": False, "error": "All fields are required"}), 400
         if not _valid_phone(phone):
@@ -133,30 +171,26 @@ def create_app(config=None) -> Flask:
         if not _valid_email(email):
             return jsonify({"success": False, "error": "Invalid email format"}), 400
 
-        contacts = _load_contacts()
+        try:
+            contacts = _load_contacts()
+        except OSError:
+            return _storage_error()
         if _index_by_name(contacts, name) != -1:
             return jsonify({"success": False, "error": "Contact with that name already exists"}), 400
-
         contacts.append({"name": name, "phone": phone, "email": email})
         if not _save_contacts(contacts):
-            return jsonify({"success": False, "error": "Failed to save contact"}), 500
-
-        _log(f"POST saved. Total now {len(contacts)}")
+            return _storage_error()
         return jsonify({"success": True, "message": "Contact added"})
 
     @app.route("/api/contacts/<name>", methods=["PUT"])
     def api_update(name):
-        try:
-            body = request.get_json(force=True) or {}
-        except Exception as e:
-            _log(f"PUT parse error: {e}")
-            return jsonify({"success": False, "error": "Invalid JSON body"}), 400
+        body = _request_body()
+        if body is None:
+            return jsonify({"success": False, "error": "Invalid JSON object"}), 400
 
-        new_name = (body.get("name") or "").strip()
-        phone = (body.get("phone") or "").strip()
-        email = (body.get("email") or "").strip()
-        _log(f"PUT update '{name}' -> '{new_name}'")
-
+        new_name = _string_field(body, "name")
+        phone = _string_field(body, "phone")
+        email = _string_field(body, "email")
         if not new_name or not phone or not email:
             return jsonify({"success": False, "error": "All fields are required"}), 400
         if not _valid_phone(phone):
@@ -164,33 +198,33 @@ def create_app(config=None) -> Flask:
         if not _valid_email(email):
             return jsonify({"success": False, "error": "Invalid email format"}), 400
 
-        contacts = _load_contacts()
-        idx = _index_by_name(contacts, name)
-        if idx == -1:
+        try:
+            contacts = _load_contacts()
+        except OSError:
+            return _storage_error()
+        index = _index_by_name(contacts, name)
+        if index == -1:
             return jsonify({"success": False, "error": "Contact not found"}), 404
-
-        # Prevent rename collision.
         other = _index_by_name(contacts, new_name)
-        if other != -1 and other != idx:
+        if other != -1 and other != index:
             return jsonify({"success": False, "error": "Another contact already has that name"}), 400
-
-        contacts[idx] = {"name": new_name, "phone": phone, "email": email}
+        contacts[index] = {"name": new_name, "phone": phone, "email": email}
         if not _save_contacts(contacts):
-            return jsonify({"success": False, "error": "Failed to save contact"}), 500
-
-        _log("PUT saved successfully")
+            return _storage_error()
         return jsonify({"success": True, "message": "Contact updated"})
 
     @app.route("/api/contacts/<name>", methods=["DELETE"])
     def api_delete(name):
-        contacts = _load_contacts()
-        before = len(contacts)
-        contacts = [contact for contact in contacts if (contact.get("name") or "").lower() != (name or "").lower()]
-        if len(contacts) == before:
+        try:
+            contacts = _load_contacts()
+        except OSError:
+            return _storage_error()
+        index = _index_by_name(contacts, name)
+        if index == -1:
             return jsonify({"success": False, "error": "Contact not found"}), 404
+        contacts.pop(index)
         if not _save_contacts(contacts):
-            return jsonify({"success": False, "error": "Failed to delete contact"}), 500
-        _log(f"DELETE '{name}' ok. Total now {len(contacts)}")
+            return _storage_error()
         return jsonify({"success": True, "message": f"Deleted '{name}'"})
 
     return app
@@ -206,8 +240,4 @@ if __name__ == "__main__":
     print(f"Contacts file: {app.config['CONTACTS_FILE']}")
     print(f"Exists: {os.path.exists(app.config['CONTACTS_FILE'])}")
     print("=" * 64)
-    app.run(
-        host=app.config["HOST"],
-        port=app.config["PORT"],
-        debug=app.config["DEBUG"],
-    )
+    app.run(host=app.config["HOST"], port=app.config["PORT"], debug=app.config["DEBUG"])
