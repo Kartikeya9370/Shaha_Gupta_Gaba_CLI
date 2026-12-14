@@ -114,7 +114,7 @@ def _storage_error():
 
 def _validation_response(issues, code="validation_error"):
     messages = [issue.message for issue in issues]
-    if any(message == "is required" for message in messages):
+    if any(message == "is required" or message == "must be a string" for message in messages):
         message = "All fields are required"
     elif any("10 digits" in message for message in messages):
         message = "Phone must contain at least 10 digits"
