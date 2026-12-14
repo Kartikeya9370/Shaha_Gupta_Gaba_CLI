@@ -14,7 +14,7 @@ from flask import Flask, current_app, jsonify, request, render_template, send_fr
 from flask_cors import CORS
 
 from config import Config
-from contactbook_schemas import parse_contact_request
+from contactbook_schemas import FieldError, parse_contact_request
 
 
 BASE_DIR = Config.BASE_DIR
@@ -99,13 +99,17 @@ def _index_by_name(contacts: List[Dict], name: str) -> int:
     return -1
 
 
-def _storage_error():
+def _api_error(code: str, message: str, status: int, details=None):
     return jsonify({
         "success": False,
-        "code": "storage_unavailable",
-        "error": "Contact storage is unavailable",
-        "details": [],
-    }), 500
+        "code": code,
+        "error": message,
+        "details": details or [],
+    }), status
+
+
+def _storage_error():
+    return _api_error("storage_unavailable", "Contact storage is unavailable", 500)
 
 
 def _validation_response(issues, code="validation_error"):
@@ -122,15 +126,12 @@ def _validation_response(issues, code="validation_error"):
     else:
         message = "Invalid request fields"
 
-    return jsonify({
-        "success": False,
-        "code": code,
-        "error": message,
-        "details": [
-            {"field": issue.field, "message": issue.message}
-            for issue in issues
-        ],
-    }), 400
+    return _api_error(
+        code,
+        message,
+        400,
+        [{"field": issue.field, "message": issue.message} for issue in issues],
+    )
 
 
 def _contact_request():
@@ -138,7 +139,7 @@ def _contact_request():
         body = request.get_json(force=True)
     except Exception:
         return None, _validation_response(
-            [type("RequestIssue", (), {"field": "$", "message": "must be valid JSON"})()],
+            [FieldError(field="$", message="must be valid JSON")],
             code="invalid_json",
         )
 
@@ -190,7 +191,7 @@ def create_app(config=None) -> Flask:
         except OSError:
             return _storage_error()
         if _index_by_name(contacts, name) != -1:
-            return jsonify({"success": False, "error": "Contact with that name already exists"}), 400
+            return _api_error("duplicate_contact", "Contact with that name already exists", 400)
         contacts.append({"name": name, "phone": phone, "email": email})
         if not _save_contacts(contacts):
             return _storage_error()
@@ -218,10 +219,10 @@ def create_app(config=None) -> Flask:
             return _storage_error()
         index = _index_by_name(contacts, name)
         if index == -1:
-            return jsonify({"success": False, "error": "Contact not found"}), 404
+            return _api_error("not_found", "Contact not found", 404)
         other = _index_by_name(contacts, new_name)
         if other != -1 and other != index:
-            return jsonify({"success": False, "error": "Another contact already has that name"}), 400
+            return _api_error("duplicate_contact", "Another contact already has that name", 400)
         contacts[index] = {"name": new_name, "phone": phone, "email": email}
         if not _save_contacts(contacts):
             return _storage_error()
