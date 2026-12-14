@@ -148,7 +148,7 @@ components:
           const: false
         code:
           type: string
-          enum: [invalid_json, validation_error, not_found, storage_unavailable]
+          enum: [invalid_json, validation_error, duplicate_contact, not_found, storage_unavailable]
         error:
           type: string
           description: Human-readable summary, kept for existing clients.
