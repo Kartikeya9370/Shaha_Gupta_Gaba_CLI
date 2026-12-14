@@ -14,6 +14,7 @@ from flask import Flask, current_app, jsonify, request, render_template, send_fr
 from flask_cors import CORS
 
 from config import Config
+from contactbook_schemas import parse_contact_request
 
 
 BASE_DIR = Config.BASE_DIR
@@ -98,31 +99,53 @@ def _index_by_name(contacts: List[Dict], name: str) -> int:
     return -1
 
 
-def _valid_email(email: str) -> bool:
-    return re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) is not None
-
-
-def _valid_phone(phone: str) -> bool:
-    digits = "".join(ch for ch in phone if ch.isdigit())
-    return len(digits) >= 10
-
-
 def _storage_error():
-    return jsonify({"success": False, "error": "Contact storage is unavailable"}), 500
+    return jsonify({
+        "success": False,
+        "code": "storage_unavailable",
+        "error": "Contact storage is unavailable",
+        "details": [],
+    }), 500
 
 
-def _request_body():
+def _validation_response(issues, code="validation_error"):
+    messages = [issue.message for issue in issues]
+    if any(message == "is required" for message in messages):
+        message = "All fields are required"
+    elif any("10 digits" in message for message in messages):
+        message = "Phone must contain at least 10 digits"
+    elif any("email address" in message for message in messages):
+        message = "Invalid email format"
+    elif any(issue.field == "$" for issue in issues):
+        message = "Invalid JSON object"
+        code = "invalid_json"
+    else:
+        message = "Invalid request fields"
+
+    return jsonify({
+        "success": False,
+        "code": code,
+        "error": message,
+        "details": [
+            {"field": issue.field, "message": issue.message}
+            for issue in issues
+        ],
+    }), 400
+
+
+def _contact_request():
     try:
         body = request.get_json(force=True)
     except Exception:
-        return None
-    return body if isinstance(body, dict) else None
+        return None, _validation_response(
+            [type("RequestIssue", (), {"field": "$", "message": "must be valid JSON"})()],
+            code="invalid_json",
+        )
 
-
-def _string_field(body, key):
-    value = body.get(key)
-    return value.strip() if isinstance(value, str) else ""
-
+    payload, issues = parse_contact_request(body)
+    if issues:
+        return None, _validation_response(issues)
+    return payload, None
 
 def create_app(config=None) -> Flask:
     """Create and configure the contact book web application."""
@@ -157,19 +180,10 @@ def create_app(config=None) -> Flask:
 
     @app.route("/api/contacts", methods=["POST"])
     def api_add():
-        body = _request_body()
-        if body is None:
-            return jsonify({"success": False, "error": "Invalid JSON object"}), 400
-
-        name = _string_field(body, "name")
-        phone = _string_field(body, "phone")
-        email = _string_field(body, "email")
-        if not name or not phone or not email:
-            return jsonify({"success": False, "error": "All fields are required"}), 400
-        if not _valid_phone(phone):
-            return jsonify({"success": False, "error": "Phone must contain at least 10 digits"}), 400
-        if not _valid_email(email):
-            return jsonify({"success": False, "error": "Invalid email format"}), 400
+        payload, error_response = _contact_request()
+        if error_response:
+            return error_response
+        name, phone, email = payload.name, payload.phone, payload.email
 
         try:
             contacts = _load_contacts()
