@@ -51,6 +51,8 @@ def parse_contact_request(value: object) -> tuple[ContactRequest | None, list[Fi
 
     errors: list[FieldError] = []
     normalized: dict[str, str] = {}
+    for field in sorted(set(value) - {"name", "phone", "email"}):
+        errors.append(FieldError(field=str(field), message="is not allowed"))
     for field in ("name", "phone", "email"):
         raw_value = value.get(field)
         if not isinstance(raw_value, str):
