@@ -1,0 +1,191 @@
+openapi: 3.1.0
+info:
+  title: Contact Book API
+  version: 1.0.0
+  description: |
+    JSON API for listing, creating, updating, and deleting contacts.
+    Validation failures retain a human-readable `error` string and include
+    a stable `code` plus field-level `details`.
+servers:
+  - url: http://127.0.0.1:5000
+paths:
+  /api/contacts:
+    get:
+      operationId: listContacts
+      summary: List contacts
+      responses:
+        "200":
+          description: Contacts were loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactListResponse"
+        "500":
+          $ref: "#/components/responses/StorageError"
+    post:
+      operationId: createContact
+      summary: Create a contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactRequest"
+            example:
+              name: Ada Lovelace
+              phone: "+33 6 12 34 56 78"
+              email: ada@example.com
+      responses:
+        "200":
+          description: Contact created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/StorageError"
+  /api/contacts/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: Existing contact name; matching is case-insensitive.
+        schema:
+          type: string
+    put:
+      operationId: updateContact
+      summary: Update a contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactRequest"
+      responses:
+        "200":
+          description: Contact updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "500":
+          $ref: "#/components/responses/StorageError"
+    delete:
+      operationId: deleteContact
+      summary: Delete a contact
+      responses:
+        "200":
+          description: Contact deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "500":
+          $ref: "#/components/responses/StorageError"
+components:
+  schemas:
+    ContactRequest:
+      type: object
+      additionalProperties: false
+      required: [name, phone, email]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Leading and trailing whitespace is removed.
+        phone:
+          type: string
+          description: Must contain at least ten digits; punctuation is accepted.
+        email:
+          type: string
+          format: email
+    ContactRecord:
+      allOf:
+        - $ref: "#/components/schemas/ContactRequest"
+    ContactListResponse:
+      type: object
+      required: [success, data, count]
+      properties:
+        success:
+          const: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContactRecord"
+        count:
+          type: integer
+          minimum: 0
+    SuccessResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          const: true
+        message:
+          type: string
+    ErrorDetail:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: "$ identifies a body-level error."
+        message:
+          type: string
+    ErrorResponse:
+      type: object
+      required: [success, code, error, details]
+      properties:
+        success:
+          const: false
+        code:
+          type: string
+          enum: [invalid_json, validation_error, duplicate_contact, not_found, storage_unavailable]
+        error:
+          type: string
+          description: Human-readable summary, kept for existing clients.
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+  responses:
+    ValidationError:
+      description: Invalid JSON body or contact fields.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            invalidEmail:
+              value:
+                success: false
+                code: validation_error
+                error: Invalid email format
+                details:
+                  - field: email
+                    message: must be a valid email address
+    NotFoundError:
+      description: Contact was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            code: not_found
+            error: Contact not found
+            details: []
+    StorageError:
+      description: Contact storage could not be read or written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"

@@ -35,7 +35,10 @@ def test_add_rejects_invalid_contact_fields(contact_api, payload, expected_error
     client, contacts_file = contact_api
     response = client.post("/api/contacts", json=payload)
     assert response.status_code == 400
-    assert response.get_json()["error"] == expected_error
+    body = response.get_json()
+    assert body["error"] == expected_error
+    assert body["code"] == "validation_error"
+    assert body["details"]
     assert not contacts_file.exists()
 
 
@@ -46,6 +49,8 @@ def test_add_rejects_duplicate_name_without_changing_saved_data(contact_api):
     duplicate = add_contact(client, "alice", "0987654321", "another@example.com")
     assert duplicate.status_code == 400
     assert "already exists" in duplicate.get_json()["error"]
+    assert duplicate.get_json()["code"] == "duplicate_contact"
+    assert duplicate.get_json()["details"] == []
     assert read_contacts(contacts_file) == [original]
 
 
@@ -99,7 +104,12 @@ def test_invalid_json_request_returns_bad_request(contact_api):
     client, _ = contact_api
     response = client.post("/api/contacts", data="{", content_type="application/json")
     assert response.status_code == 400
-    assert response.get_json() == {"success": False, "error": "Invalid JSON object"}
+    assert response.get_json() == {
+        "success": False,
+        "code": "invalid_json",
+        "error": "Invalid JSON object",
+        "details": [{"field": "$", "message": "must be valid JSON"}],
+    }
 
 
 @pytest.mark.parametrize("payload", [[1], "not an object", None])
@@ -108,6 +118,8 @@ def test_non_object_json_body_returns_bad_request(contact_api, payload):
     response = client.post("/api/contacts", json=payload)
     assert response.status_code == 400
     assert response.get_json()["error"] == "Invalid JSON object"
+    assert response.get_json()["code"] == "invalid_json"
+    assert response.get_json()["details"][0]["field"] == "$"
 
 
 def test_corrupt_json_is_preserved_and_api_can_recover(contact_api):
@@ -141,7 +153,9 @@ def test_api_save_failure_returns_error_and_keeps_original_file(contact_api, mon
     assert response.status_code == 500
     assert response.get_json() == {
         "success": False,
+        "code": "storage_unavailable",
         "error": "Contact storage is unavailable",
+        "details": [],
     }
     assert contacts_file.read_bytes() == original
 
@@ -159,3 +173,32 @@ def test_cli_save_failure_keeps_original_file_and_memory(tmp_path, monkeypatch):
     assert not book.add_contact("Alice", "1234567890", "alice@example.com")
     assert json.loads(contacts_file.read_text(encoding="utf-8")) == original
     assert book.contacts == original
+
+def test_invalid_contact_returns_field_level_schema_errors(contact_api):
+    client, _ = contact_api
+    response = client.post(
+        "/api/contacts",
+        json={"name": "Ada", "phone": 123, "email": "not-an-email"},
+    )
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["code"] == "validation_error"
+    assert {issue["field"] for issue in body["details"]} == {"phone"}
+    assert body["details"][0]["message"] == "must be a string"
+
+
+def test_unknown_request_fields_are_rejected(contact_api):
+    client, _ = contact_api
+    response = client.post(
+        "/api/contacts",
+        json={
+            "name": "Ada",
+            "phone": "1234567890",
+            "email": "ada@example.com",
+            "admin": True,
+        },
+    )
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["code"] == "validation_error"
+    assert body["details"] == [{"field": "admin", "message": "is not allowed"}]
