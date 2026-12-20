@@ -458,6 +458,46 @@
         .modal-actions .btn {
             flex: 1;
         }
+
+        :focus-visible {
+            outline: 3px solid #fff;
+            outline-offset: 3px;
+            box-shadow: 0 0 0 5px #007b9e;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
+        @media (max-width: 480px) {
+            body { padding: 12px; }
+            .header-title { font-size: clamp(1.8rem, 9vw, 2.5rem); letter-spacing: 1px; }
+            .header-subtitle { font-size: 0.95rem; letter-spacing: 1px; }
+            .panel { padding: 18px; }
+            .contact-item { align-items: stretch; flex-direction: column; }
+            .contact-actions { width: 100%; }
+            .contact-actions .btn { min-height: 44px; }
+            .modal { padding: 12px; overflow-y: auto; align-items: flex-start; }
+            .modal-content { width: 100%; max-height: calc(100vh - 24px); overflow-y: auto; padding: 20px; }
+            .modal-actions { flex-direction: column; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                scroll-behavior: auto !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
     </style>
 </head>
 <body>
@@ -482,12 +522,12 @@
             </div>
         </div>
 
-        <div id="messageContainer"></div>
+        <div id="messageContainer" role="status" aria-live="polite" aria-atomic="true"></div>
 
         <div class="main-content">
             <div class="sidebar">
                 <div class="panel">
-                    <div class="panel-title">➕ Add Contact</div>
+                    <h2 class="panel-title">➕ Add Contact</h2>
                     <form id="addContactForm">
                         <div class="form-group">
                             <label for="name">Full Name *</label>
@@ -506,24 +546,25 @@
                 </div>
 
                 <div class="panel">
-                    <div class="panel-title">🔍 Quick Actions</div>
+                    <h2 class="panel-title">🔍 Quick Actions</h2>
                     <button class="btn btn-secondary" id="refreshBtn">🔄 Refresh List</button>
                 </div>
             </div>
 
             <div class="panel contacts-panel">
-                <div class="panel-title">📋 Your Contacts</div>
+                <h2 class="panel-title">📋 Your Contacts</h2>
                 <div class="search-box">
-                    <input type="text" id="searchInput" placeholder="Search contacts by name...">
+                    <label class="sr-only" for="searchInput">Search contacts</label>
+                    <input type="search" id="searchInput" placeholder="Search contacts by name..." autocomplete="off">
                 </div>
-                <div class="contacts-list" id="contactsList"></div>
+                <div class="contacts-list" id="contactsList" role="list" aria-label="Contacts"></div>
             </div>
         </div>
     </div>
 
-    <div id="editModal" class="modal">
+    <div id="editModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle" aria-hidden="true" tabindex="-1">
         <div class="modal-content">
-            <div class="modal-title">✏️ Edit Contact</div>
+            <h2 class="modal-title" id="editModalTitle">✏️ Edit Contact</h2>
             <form id="editContactForm">
                 <div class="form-group">
                     <label for="editName">Full Name *</label>
