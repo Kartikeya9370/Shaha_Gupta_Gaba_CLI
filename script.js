@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // State
     let contacts = [];
     let editingContactName = null;
+    let modalReturnFocus = null;
 
     // DOM elements
     const addContactForm = document.getElementById('addContactForm');
@@ -73,6 +74,7 @@ document.addEventListener('DOMContentLoaded', () => {
             .forEach(c => {
                 const row = document.createElement('div');
                 row.className = 'contact-item';
+                row.setAttribute('role', 'listitem');
 
                 const info = document.createElement('div');
                 info.className = 'contact-info';
@@ -90,11 +92,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 const editBtn = document.createElement('button');
                 editBtn.className = 'btn';
                 editBtn.textContent = 'Edit';
+                editBtn.setAttribute('aria-label', `Edit ${c.name}`);
                 editBtn.onclick = () => openEdit(c);
 
                 const delBtn = document.createElement('button');
                 delBtn.className = 'btn';
                 delBtn.textContent = 'Delete';
+                delBtn.setAttribute('aria-label', `Delete ${c.name}`);
                 delBtn.onclick = () => delContact(c.name);
 
                 actions.appendChild(editBtn);
@@ -183,6 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // -------------------- edit modal -------------------
     function openEdit(c) {
+        modalReturnFocus = document.activeElement;
         editingContactName = c.name;
         editNameEl.value = c.name;
         editPhoneEl.value = c.phone;
@@ -190,11 +195,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // CSS uses .modal.show for visibility
         editModal.classList.add('active');
+        editModal.setAttribute('aria-hidden', 'false');
+        editNameEl.focus();
     }
 
     function closeEditModal() {
         editingContactName = null;
         editModal.classList.remove('active');
+        editModal.setAttribute('aria-hidden', 'true');
+        if (modalReturnFocus && typeof modalReturnFocus.focus === 'function') {
+            modalReturnFocus.focus();
+        }
     }
 
     // -------------------- event handlers ---------------
@@ -258,6 +269,29 @@ document.addEventListener('DOMContentLoaded', () => {
         // Close edit modal button
         closeEditModalBtn.addEventListener('click', () => {
             closeEditModal();
+        });
+
+        // Keep keyboard focus inside the modal and support Escape.
+        editModal.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closeEditModal();
+                return;
+            }
+            if (e.key !== 'Tab') return;
+
+            const focusable = Array.from(editModal.querySelectorAll(
+                'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            ));
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+            }
         });
 
         // Close modal if clicking outside the content
