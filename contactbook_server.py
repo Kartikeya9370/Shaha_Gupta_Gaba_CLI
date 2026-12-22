@@ -134,8 +134,15 @@ def _validation_response(issues, code="validation_error"):
 
 
 def _contact_request():
+    # Require a JSON content type: a cross-site <form> or "simple" fetch can
+    # only send text/plain or form bodies, so this blocks CSRF-style writes.
+    if not request.is_json:
+        return None, _validation_response(
+            [FieldError(field="$", message="must be sent as application/json")],
+            code="invalid_json",
+        )
     try:
-        body = request.get_json(force=True)
+        body = request.get_json()
     except Exception:
         return None, _validation_response(
             [FieldError(field="$", message="must be valid JSON")],
@@ -156,7 +163,9 @@ def create_app(config=None) -> Flask:
             app.config.update(config)
         else:
             app.config.from_object(config)
-    CORS(app)
+    # Only the listed origins may call the API from another site; the bundled
+    # web UI is same-origin and does not need CORS at all.
+    CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
 
     @app.route("/")
     def home():

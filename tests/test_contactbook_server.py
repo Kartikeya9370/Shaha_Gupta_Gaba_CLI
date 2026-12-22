@@ -276,3 +276,42 @@ def test_web_ui_assets_are_served(contact_api, path, content_type):
     assert response.status_code == 200
     assert content_type in response.content_type
     response.close()
+
+
+def test_post_without_json_content_type_is_rejected(contact_api):
+    client, contacts_file = contact_api
+    response = client.post(
+        "/api/contacts",
+        data=json.dumps({"name": "Mallory", "phone": "1234567890", "email": "m@example.com"}),
+        content_type="text/plain",
+    )
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["code"] == "invalid_json"
+    assert body["details"] == [{"field": "$", "message": "must be sent as application/json"}]
+    assert not contacts_file.exists()
+
+
+def test_cors_allows_configured_origin_only(contact_api):
+    client, _ = contact_api
+    allowed = client.get("/api/contacts", headers={"Origin": "http://localhost:5000"})
+    assert allowed.headers.get("Access-Control-Allow-Origin") == "http://localhost:5000"
+
+    other = client.get("/api/contacts", headers={"Origin": "https://evil.example"})
+    assert "Access-Control-Allow-Origin" not in other.headers
+
+    preflight = client.options(
+        "/api/contacts/Alice",
+        headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "DELETE"},
+    )
+    assert "Access-Control-Allow-Origin" not in preflight.headers
+
+
+def test_cors_origins_can_be_configured(tmp_path):
+    app = create_app({
+        "TESTING": True,
+        "CONTACTS_FILE": str(tmp_path / "contacts.json"),
+        "CORS_ORIGINS": ["http://localhost:3000"],
+    })
+    response = app.test_client().get("/api/contacts", headers={"Origin": "http://localhost:3000"})
+    assert response.headers.get("Access-Control-Allow-Origin") == "http://localhost:3000"

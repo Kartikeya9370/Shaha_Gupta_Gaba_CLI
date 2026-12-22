@@ -23,6 +23,8 @@ A malformed JSON body or invalid contact returns HTTP 400 with a stable error co
 }
 ```
 
+`POST` and `PUT` bodies must be sent with `Content-Type: application/json`; other content types return HTTP 400 with code `invalid_json`. Cross-origin browser access to `/api/*` is limited to the origins in the `CORS_ORIGINS` environment variable (comma-separated, default `http://127.0.0.1:5000,http://localhost:5000`).
+
 Contact requests require string `name`, `phone`, and `email` fields. Phone values must contain at least ten digits; punctuation is allowed. Duplicate names return HTTP 400, missing contacts return HTTP 404, and storage failures return HTTP 500.
 
 ## Examples

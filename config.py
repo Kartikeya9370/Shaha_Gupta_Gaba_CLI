@@ -19,6 +19,14 @@ class Config:
     HOST = os.environ.get("HOST", "127.0.0.1")
     PORT = int(os.environ.get("PORT", "5000"))
     DEBUG = os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
+    # Comma-separated origins allowed to call /api/* cross-origin (CORS).
+    CORS_ORIGINS = [
+        origin.strip()
+        for origin in os.environ.get(
+            "CORS_ORIGINS", "http://127.0.0.1:5000,http://localhost:5000"
+        ).split(",")
+        if origin.strip()
+    ]
 
 
 class TestingConfig(Config):
