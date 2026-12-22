@@ -427,6 +427,13 @@
             align-items: center;
             justify-content: center;
             backdrop-filter: blur(5px);
+            /* Reset the dialog-box rules for .modal in style.css (opacity: 0,
+               transform, max-width, padding) so this full-screen overlay is visible. */
+            opacity: 1;
+            transform: none;
+            max-width: none;
+            padding: 0;
+            border-radius: 0;
         }
 
         .modal.active {
