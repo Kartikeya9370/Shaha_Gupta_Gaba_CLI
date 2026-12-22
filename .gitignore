@@ -3,3 +3,12 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
+
+# Runtime artifacts from the JSON store
+contacts.json.corrupt*
+.contacts.json.*.tmp
+
+# Local environment
+.env
