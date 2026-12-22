@@ -202,3 +202,116 @@ def test_unknown_request_fields_are_rejected(contact_api):
     body = response.get_json()
     assert body["code"] == "validation_error"
     assert body["details"] == [{"field": "admin", "message": "is not allowed"}]
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_error", "expected_field"),
+    [
+        ({"name": "", "phone": "1234567890", "email": "alice@example.com"}, "All fields are required", "name"),
+        ({"name": "Alice", "phone": "12345", "email": "alice@example.com"}, "Phone must contain at least 10 digits", "phone"),
+        ({"name": "Alice", "phone": "1234567890", "email": "not-an-email"}, "Invalid email format", "email"),
+    ],
+)
+def test_update_rejects_invalid_fields_with_structured_errors(
+    contact_api, payload, expected_error, expected_field
+):
+    client, contacts_file = contact_api
+    original = {"name": "Alice", "phone": "1234567890", "email": "alice@example.com"}
+    assert add_contact(client, **original).status_code == 200
+    response = client.put("/api/contacts/Alice", json=payload)
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["success"] is False
+    assert body["code"] == "validation_error"
+    assert body["error"] == expected_error
+    assert [issue["field"] for issue in body["details"]] == [expected_field]
+    assert read_contacts(contacts_file) == [original]
+
+
+def test_update_rejects_unknown_fields(contact_api):
+    client, _ = contact_api
+    assert add_contact(client, "Alice", "1234567890", "alice@example.com").status_code == 200
+    response = client.put(
+        "/api/contacts/Alice",
+        json={"name": "Alice", "phone": "1234567890", "email": "alice@example.com", "admin": True},
+    )
+    assert response.status_code == 400
+    assert response.get_json()["details"] == [{"field": "admin", "message": "is not allowed"}]
+
+
+def test_update_missing_contact_returns_structured_not_found(contact_api):
+    client, _ = contact_api
+    response = client.put(
+        "/api/contacts/Nobody",
+        json={"name": "Nobody", "phone": "1234567890", "email": "nobody@example.com"},
+    )
+    assert response.status_code == 404
+    assert response.get_json() == {
+        "success": False,
+        "code": "not_found",
+        "error": "Contact not found",
+        "details": [],
+    }
+
+
+def test_delete_missing_contact_returns_structured_not_found(contact_api):
+    client, _ = contact_api
+    response = client.delete("/api/contacts/Nobody")
+    assert response.status_code == 404
+    assert response.get_json() == {
+        "success": False,
+        "code": "not_found",
+        "error": "Contact not found",
+        "details": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "content_type"),
+    [("/", "text/html"), ("/script.js", "javascript"), ("/style.css", "text/css")],
+)
+def test_web_ui_assets_are_served(contact_api, path, content_type):
+    client, _ = contact_api
+    response = client.get(path)
+    assert response.status_code == 200
+    assert content_type in response.content_type
+    response.close()
+
+
+def test_post_without_json_content_type_is_rejected(contact_api):
+    client, contacts_file = contact_api
+    response = client.post(
+        "/api/contacts",
+        data=json.dumps({"name": "Mallory", "phone": "1234567890", "email": "m@example.com"}),
+        content_type="text/plain",
+    )
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["code"] == "invalid_json"
+    assert body["details"] == [{"field": "$", "message": "must be sent as application/json"}]
+    assert not contacts_file.exists()
+
+
+def test_cors_allows_configured_origin_only(contact_api):
+    client, _ = contact_api
+    allowed = client.get("/api/contacts", headers={"Origin": "http://localhost:5000"})
+    assert allowed.headers.get("Access-Control-Allow-Origin") == "http://localhost:5000"
+
+    other = client.get("/api/contacts", headers={"Origin": "https://evil.example"})
+    assert "Access-Control-Allow-Origin" not in other.headers
+
+    preflight = client.options(
+        "/api/contacts/Alice",
+        headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "DELETE"},
+    )
+    assert "Access-Control-Allow-Origin" not in preflight.headers
+
+
+def test_cors_origins_can_be_configured(tmp_path):
+    app = create_app({
+        "TESTING": True,
+        "CONTACTS_FILE": str(tmp_path / "contacts.json"),
+        "CORS_ORIGINS": ["http://localhost:3000"],
+    })
+    response = app.test_client().get("/api/contacts", headers={"Origin": "http://localhost:3000"})
+    assert response.headers.get("Access-Control-Allow-Origin") == "http://localhost:3000"

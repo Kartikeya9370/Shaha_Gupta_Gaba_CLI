@@ -62,7 +62,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (!list.length) {
             const empty = document.createElement('div');
-            empty.className = 'contacts-empty';
+            // style.css hides .contacts-empty unless it also has .show
+            empty.className = 'contacts-empty show';
             empty.textContent = 'No contacts found.';
             contactsList.appendChild(empty);
             return;
@@ -171,18 +172,23 @@ document.addEventListener('DOMContentLoaded', () => {
     async function delContact(name) {
         if (!confirm(`Delete '${name}'?`)) return;
 
-        const res = await fetch(`${API_BASE}/contacts/${encodeURIComponent(name)}`, {
-            method: 'DELETE',
-        });
+        try {
+            const res = await fetch(`${API_BASE}/contacts/${encodeURIComponent(name)}`, {
+                method: 'DELETE',
+            });
 
-        const data = await res.json();
-        if (!res.ok || data.success === false) {
-            showMessage(data.error || 'Failed to delete contact', 'error');
-            return;
+            const data = await res.json();
+            if (!res.ok || data.success === false) {
+                showMessage(data.error || 'Failed to delete contact', 'error');
+                return;
+            }
+
+            await loadContacts();
+            showMessage('Contact deleted 🗑️', 'success');
+        } catch (err) {
+            console.error('Error deleting contact:', err);
+            showMessage('Error connecting to server', 'error');
         }
-
-        await loadContacts();
-        showMessage('Contact deleted 🗑️', 'success');
     }
 
     // -------------------- edit modal -------------------
@@ -193,7 +199,7 @@ document.addEventListener('DOMContentLoaded', () => {
         editPhoneEl.value = c.phone;
         editEmailEl.value = c.email;
 
-        // CSS uses .modal.show for visibility
+        // index.html uses .modal.active for visibility
         editModal.classList.add('active');
         editModal.setAttribute('aria-hidden', 'false');
         editNameEl.focus();

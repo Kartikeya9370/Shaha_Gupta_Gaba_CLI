@@ -6,11 +6,10 @@ Open: http://localhost:5000
 
 import json
 import os
-import re
 import tempfile
 from typing import Dict, List
 
-from flask import Flask, current_app, jsonify, request, render_template, send_from_directory
+from flask import Flask, current_app, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 from config import Config
@@ -135,8 +134,15 @@ def _validation_response(issues, code="validation_error"):
 
 
 def _contact_request():
+    # Require a JSON content type: a cross-site <form> or "simple" fetch can
+    # only send text/plain or form bodies, so this blocks CSRF-style writes.
+    if not request.is_json:
+        return None, _validation_response(
+            [FieldError(field="$", message="must be sent as application/json")],
+            code="invalid_json",
+        )
     try:
-        body = request.get_json(force=True)
+        body = request.get_json()
     except Exception:
         return None, _validation_response(
             [FieldError(field="$", message="must be valid JSON")],
@@ -157,11 +163,15 @@ def create_app(config=None) -> Flask:
             app.config.update(config)
         else:
             app.config.from_object(config)
-    CORS(app)
+    # Only the listed origins may call the API from another site; the bundled
+    # web UI is same-origin and does not need CORS at all.
+    CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
 
     @app.route("/")
     def home():
-        return render_template("index.html")
+        # index.html lives in the project root (not templates/) and contains
+        # no Jinja markup, so serve it as a static file.
+        return send_from_directory(app.config["BASE_DIR"], "index.html")
 
     @app.route("/script.js")
     def js():
@@ -199,19 +209,10 @@ def create_app(config=None) -> Flask:
 
     @app.route("/api/contacts/<name>", methods=["PUT"])
     def api_update(name):
-        body = _request_body()
-        if body is None:
-            return jsonify({"success": False, "error": "Invalid JSON object"}), 400
-
-        new_name = _string_field(body, "name")
-        phone = _string_field(body, "phone")
-        email = _string_field(body, "email")
-        if not new_name or not phone or not email:
-            return jsonify({"success": False, "error": "All fields are required"}), 400
-        if not _valid_phone(phone):
-            return jsonify({"success": False, "error": "Phone must contain at least 10 digits"}), 400
-        if not _valid_email(email):
-            return jsonify({"success": False, "error": "Invalid email format"}), 400
+        payload, error_response = _contact_request()
+        if error_response:
+            return error_response
+        new_name, phone, email = payload.name, payload.phone, payload.email
 
         try:
             contacts = _load_contacts()
@@ -236,7 +237,7 @@ def create_app(config=None) -> Flask:
             return _storage_error()
         index = _index_by_name(contacts, name)
         if index == -1:
-            return jsonify({"success": False, "error": "Contact not found"}), 404
+            return _api_error("not_found", "Contact not found", 404)
         contacts.pop(index)
         if not _save_contacts(contacts):
             return _storage_error()
