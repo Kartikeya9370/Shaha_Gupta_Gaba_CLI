@@ -9,7 +9,7 @@ import os
 import tempfile
 from typing import Dict, List
 
-from flask import Flask, current_app, jsonify, request, render_template, send_from_directory
+from flask import Flask, current_app, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 from config import Config
@@ -160,7 +160,9 @@ def create_app(config=None) -> Flask:
 
     @app.route("/")
     def home():
-        return render_template("index.html")
+        # index.html lives in the project root (not templates/) and contains
+        # no Jinja markup, so serve it as a static file.
+        return send_from_directory(app.config["BASE_DIR"], "index.html")
 
     @app.route("/script.js")
     def js():

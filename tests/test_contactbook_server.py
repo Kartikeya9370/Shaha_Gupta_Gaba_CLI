@@ -264,3 +264,15 @@ def test_delete_missing_contact_returns_structured_not_found(contact_api):
         "error": "Contact not found",
         "details": [],
     }
+
+
+@pytest.mark.parametrize(
+    ("path", "content_type"),
+    [("/", "text/html"), ("/script.js", "javascript"), ("/style.css", "text/css")],
+)
+def test_web_ui_assets_are_served(contact_api, path, content_type):
+    client, _ = contact_api
+    response = client.get(path)
+    assert response.status_code == 200
+    assert content_type in response.content_type
+    response.close()
