@@ -3,16 +3,18 @@
 import os
 from pathlib import Path
 
-
-BASE_DIR = Path(__file__).resolve().parent
+# Module-level path object. It must not share a name with the ``Config``
+# attributes below: inside a class body, names resolve to class attributes
+# first, so ``BASE_DIR / ...`` would refer to the string attribute.
+PROJECT_ROOT = Path(__file__).resolve().parent
 
 
 class Config:
     """Default settings for the Flask application."""
 
-    BASE_DIR = str(BASE_DIR)
+    BASE_DIR = str(PROJECT_ROOT)
     CONTACTS_FILE = os.environ.get(
-        "CONTACTS_FILE", str(BASE_DIR / "contacts.json")
+        "CONTACTS_FILE", str(PROJECT_ROOT / "contacts.json")
     )
     HOST = os.environ.get("HOST", "127.0.0.1")
     PORT = int(os.environ.get("PORT", "5000"))
