@@ -6,7 +6,6 @@ Open: http://localhost:5000
 
 import json
 import os
-import re
 import tempfile
 from typing import Dict, List
 
@@ -199,19 +198,10 @@ def create_app(config=None) -> Flask:
 
     @app.route("/api/contacts/<name>", methods=["PUT"])
     def api_update(name):
-        body = _request_body()
-        if body is None:
-            return jsonify({"success": False, "error": "Invalid JSON object"}), 400
-
-        new_name = _string_field(body, "name")
-        phone = _string_field(body, "phone")
-        email = _string_field(body, "email")
-        if not new_name or not phone or not email:
-            return jsonify({"success": False, "error": "All fields are required"}), 400
-        if not _valid_phone(phone):
-            return jsonify({"success": False, "error": "Phone must contain at least 10 digits"}), 400
-        if not _valid_email(email):
-            return jsonify({"success": False, "error": "Invalid email format"}), 400
+        payload, error_response = _contact_request()
+        if error_response:
+            return error_response
+        new_name, phone, email = payload.name, payload.phone, payload.email
 
         try:
             contacts = _load_contacts()
@@ -236,7 +226,7 @@ def create_app(config=None) -> Flask:
             return _storage_error()
         index = _index_by_name(contacts, name)
         if index == -1:
-            return jsonify({"success": False, "error": "Contact not found"}), 404
+            return _api_error("not_found", "Contact not found", 404)
         contacts.pop(index)
         if not _save_contacts(contacts):
             return _storage_error()
