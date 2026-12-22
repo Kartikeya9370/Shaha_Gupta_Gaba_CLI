@@ -52,6 +52,10 @@ class ContactBook:
         self.contacts_file = contacts_file
         self.contacts = self.load_contacts()
 
+    def reload(self):
+        """Re-read the shared file so changes made through the web UI are kept."""
+        self.contacts = self.load_contacts()
+
     def load_contacts(self):
         if not os.path.exists(self.contacts_file):
             return []
@@ -103,6 +107,7 @@ class ContactBook:
         except ValueError as error:
             print(f"Error adding contact: {error}")
             return False
+        self.reload()
         if any(contact["name"].lower() == new_contact["name"].lower() for contact in self.contacts):
             print("Error: A contact with that name already exists.")
             return False
@@ -114,6 +119,7 @@ class ContactBook:
         return True
 
     def display_contacts(self):
+        self.reload()
         if not self.contacts:
             print("\nNo contacts found.")
             return
@@ -127,6 +133,7 @@ class ContactBook:
         print(f"Total: {len(self.contacts)} contacts")
 
     def search_contact(self, query):
+        self.reload()
         query_lower = query.lower()
         results = [
             contact for contact in self.contacts
@@ -147,6 +154,7 @@ class ContactBook:
         return results
 
     def update_contact(self, name):
+        self.reload()
         contact = next((item for item in self.contacts if item["name"].lower() == name.lower()), None)
         if not contact:
             print(f"Error: Contact '{name}' not found.")
@@ -163,6 +171,13 @@ class ContactBook:
         except ValueError as error:
             print(f"Error updating contact: {error}")
             return False
+        # The file may have changed while the user was typing; re-read it and
+        # apply the edit to the current version of the contact.
+        self.reload()
+        contact = next((item for item in self.contacts if item["name"].lower() == name.lower()), None)
+        if not contact:
+            print(f"Error: Contact '{name}' no longer exists.")
+            return False
         if new_name.lower() != contact["name"].lower() and any(
             item["name"].lower() == new_name.lower() for item in self.contacts
         ):
@@ -177,6 +192,7 @@ class ContactBook:
         return True
 
     def delete_contact(self, name):
+        self.reload()
         index = next(
             (index for index, contact in enumerate(self.contacts)
              if contact["name"].lower() == name.lower()),
@@ -188,6 +204,15 @@ class ContactBook:
         confirm = input(f"Are you sure you want to delete '{name}'? (yes/no): ").strip().lower()
         if confirm != "yes":
             print("Deletion cancelled.")
+            return False
+        self.reload()
+        index = next(
+            (index for index, contact in enumerate(self.contacts)
+             if contact["name"].lower() == name.lower()),
+            None,
+        )
+        if index is None:
+            print(f"Error: Contact '{name}' no longer exists.")
             return False
         deleted = self.contacts.pop(index)
         if not self.save_contacts():
@@ -223,11 +248,9 @@ class ContactBook:
             elif choice == "5":
                 self.delete_contact(input("\nEnter name of contact to delete: ").strip())
             elif choice == "0":
-                print("\nSaving contacts to file...")
-                if self.save_contacts():
-                    print("\nData saved. Goodbye!")
-                else:
-                    print("\nData was not saved; fix the storage error before exiting.")
+                # Every add/edit/delete is written to disk immediately, so exiting
+                # does not rewrite the file (that could overwrite web UI changes).
+                print("\nAll changes are saved. Goodbye!")
                 break
             else:
                 print("Invalid choice. Please enter a number between 0 and 5.")
